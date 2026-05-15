@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Defenders.io - Co-op Survival</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;800&family=Teko:wght@500&display=swap');
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{width:100%;height:100%;overflow:hidden;background:#1a1c23;font-family:'Teko',sans-serif;user-select:none;}
+canvas{position:fixed;top:0;left:0;touch-action:none;}
+
+/* HUD */
+#hud{position:fixed;top:15px;left:15px;right:15px;z-index:20;display:flex;justify-content:space-between;pointer-events:none;}
+.panel{background:rgba(20,25,35,0.9);color:#fff;padding:8px 20px;border-radius:8px;border:2px solid #eab308;box-shadow:0 0 10px rgba(234,179,8,0.2);}
+#res{font-size:28px;font-weight:bold;color:#fde047;display:flex;align-items:center;gap:8px;}
+#baseInfo{font-size:22px;color:#4ade80;}
+#diff{font-size:16px;color:#f87171;}
+
+/* LOBBY */
+#lobby{position:fixed;inset:0;z-index:100;background:linear-gradient(to bottom, #111827, #1f2937);display:flex;align-items:center;justify-content:center;}
+.lb{display:flex;flex-direction:column;align-items:center;gap:15px;padding:30px;background:rgba(0,0,0,0.6);border-radius:15px;border:1px solid #374151;box-shadow:0 0 30px rgba(0,0,0,0.8);}
+.lt{font-family:'Orbitron',sans-serif;font-size:clamp(30px,7vw,50px);color:#fde047;letter-spacing:2px;text-shadow:0 0 15px #ca8a04;}
+.ld{font-size:20px;color:#9ca3af;text-align:center;max-width:340px;line-height:1.2;}
+.fi input{background:rgba(255,255,255,0.05);border:2px solid #4b5563;color:#fff;padding:10px;border-radius:6px;font-size:20px;outline:none;width:100%;text-align:center;font-family:'Teko',sans-serif;}
+.fi input:focus{border-color:#eab308;}
+.jb{background:#eab308;color:#000;border:none;padding:12px 40px;border-radius:6px;font-size:24px;font-weight:bold;cursor:pointer;transition:all .2s;width:100%;margin-top:10px;font-family:'Teko',sans-serif;}
+.jb:active{transform:scale(0.95);background:#ca8a04;}
+#waiting{display:none;flex-direction:column;align-items:center;gap:5px;}
+#rc{font-family:'Orbitron',sans-serif;font-size:36px;color:#eab308;font-weight:bold;letter-spacing:4px;}
+
+/* BUILD MENU */
+#build-menu{position:fixed;bottom:20px;right:20px;z-index:30;display:none;flex-direction:column;gap:8px;}
+.b-btn{background:rgba(31,41,55,0.95);border:2px solid #eab308;color:#fff;padding:10px 15px;border-radius:8px;font-size:18px;font-weight:bold;cursor:pointer;display:flex;align-items:center;justify-content:space-between;width:180px;font-family:'Teko',sans-serif;}
+.b-btn:active{background:rgba(234,179,8,0.3);}
+.cost{color:#fde047;background:rgba(234,179,8,0.15);padding:2px 8px;border-radius:6px;font-size:16px;}
+
+/* MOBILE DPAD */
+#dpad{position:fixed;bottom:20px;left:20px;z-index:30;display:none;flex-direction:column;align-items:center;gap:6px;}
+.dr{display:flex;gap:6px;}
+.db{width:65px;height:65px;background:rgba(255,255,255,0.1);border:2px solid rgba(255,255,255,0.3);border-radius:15px;color:rgba(255,255,255,0.8);font-size:28px;display:flex;align-items:center;justify-content:center;touch-action:none;}
+.db:active{background:rgba(255,255,255,0.3);}
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="panel">
+    <div id="res">💰 <span id="goldCount">0</span></div>
+    <div style="font-size:16px;color:#9ca3af;">Ortak Kasa</div>
+  </div>
+  <div class="panel" style="text-align:right;">
+    <div id="baseInfo">🏰 Merkez HP: %100</div>
+    <div id="diff">Zorluk Seviyesi: 1.0x</div>
+  </div>
+</div>
+
+<div id="lobby">
+  <div class="lb">
+    <div class="lt">DEFENDERS.IO</div>
+    <div class="ld">Sandıkları topla, zombileri kes, kule dik.<br>Merkezi savunmak takım işidir!</div>
+    <div class="fi"><input id="ni" placeholder="Oyuncu Adı" maxlength="10"/></div>
+    <div class="fi"><input id="ri" placeholder="Oda Kodu (Sayısal)" maxlength="8"/></div>
+    <button class="jb" id="joinBtn" onclick="initP2P()">ODAYI KUR / KATIL</button>
+    <div id="waiting">
+      <p style="color:#9ca3af; font-size:18px;">Arkadaşının girmesi gereken kod:</p>
+      <div id="rc">????</div>
+    </div>
+  </div>
+</div>
+
+<div id="build-menu">
+  <button class="b-btn" onclick="reqBuild('guard')">🛡️ Muhafız <span class="cost">60 💰</span></button>
+  <button class="b-btn" onclick="reqBuild('tower')">🗼 Kule <span class="cost">35 💰</span></button>
+  <button class="b-btn" onclick="reqBuild('wall')">🧱 Duvar <span class="cost">10 💰</span></button>
+</div>
+
+<div id="dpad">
+  <div class="dr"><div class="db" id="du">▲</div></div>
+  <div class="dr">
+    <div class="db" id="dl">◀</div>
+    <div style="width:65px;height:65px;"></div>
+    <div class="db" id="dr2">▶</div>
+  </div>
+  <div class="dr"><div class="db" id="dd">▼</div></div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let myId='', myName='', roomId='';
+let peer=null, conn=null;
+let running=false, isHost=false;
+let keys={};
+
+// --- OYUN VERİLERİ ---
+const MAP_SIZE = 2500;
+let players = {};
+let chests = [];    // Hazineler
+let enemies = [];   // Zombiler
+let buildings = []; // Kule, Duvar, Muhafız
+let sharedGold = 0;
+let base = { x: MAP_SIZE/2, y: MAP_SIZE/2, hp: 2000, maxHp: 2000 };
+let gameTicks = 0;
+let difficulty = 1.0;
+
+// Cihaz Kontrolü
+if(/Android|webOS|iPhone|iPad/i.test(navigator.userAgent)){
+  document.getElementById('dpad').style.display = 'flex';
+}
+document.getElementById('build-menu').style.display = 'flex';
+
+function resize(){canvas.width=window.innerWidth;canvas.height=window.innerHeight;}
+resize(); window.addEventListener('resize', resize);
+const gw=()=>canvas.width, gh=()=>canvas.height;
+
+// KONTROLLER
+const dpadMap = {'du':'ArrowUp', 'dd':'ArrowDown', 'dl':'ArrowLeft', 'dr2':'ArrowRight'};
+for(let id in dpadMap){
+  let btn = document.getElementById(id);
+  if(btn){
+    let k = dpadMap[id];
+    btn.addEventListener('touchstart', e=>{e.preventDefault();keys[k]=true;}, {passive:false});
+    btn.addEventListener('touchend', e=>{e.preventDefault();keys[k]=false;}, {passive:false});
+  }
+}
+document.addEventListener('keydown', e=>keys[e.key]=true);
+document.addEventListener('keyup', e=>keys[e.key]=false);
+
+// AĞ YÖNETİMİ
+function publish(data){ if(conn && conn.open) conn.send(data); }
+
+function handleData(data){
+  if(data.t==='state' && !isHost){
+    players = data.p; enemies = data.e; buildings = data.b;
+    chests = data.c; sharedGold = data.g; base = data.base; difficulty = data.d;
+    updateUI();
+  }
+  if(data.t==='join'){
+    players[data.id] = {id:data.id, name:data.name, x:base.x+60, y:base.y};
+    if(isHost) startGame();
+  }
+  if(data.t==='input' && isHost){
+    if(players[data.id]){
+      players[data.id].x = data.x; players[data.id].y = data.y;
+    }
+  }
+  if(data.t==='reqBuild' && isHost){
+    processBuild(data.id, data.type);
+  }
+}
+
+async function initP2P(){
+  myName=document.getElementById('ni').value.trim()||'Oyuncu';
+  roomId=document.getElementById('ri').value.trim()||Math.floor(1000+Math.random()*9000).toString();
+  document.getElementById('ri').value = roomId;
+  myId='p_'+Math.random().toString(36).substr(2,5);
+  
+  document.getElementById('joinBtn').textContent = 'BAĞLANILIYOR...';
+  
+  peer = new Peer('def-room-' + roomId);
+  peer.on('open', () => {
+    isHost = true;
+    document.getElementById('rc').textContent=roomId;
+    document.getElementById('waiting').style.display='flex';
+    document.getElementById('joinBtn').style.display='none';
+    players[myId]={id:myId, name:myName, x:base.x-60, y:base.y};
+    peer.on('connection', (c) => { conn = c; setupConn(); });
+  });
+
+  peer.on('error', (err) => {
+    if(err.type === 'unavailable-id'){
+      isHost = false;
+      peer = new Peer();
+      peer.on('open', () => { conn = peer.connect('def-room-' + roomId); setupConn(); });
+    }
+  });
+}
+
+function setupConn(){
+  conn.on('open', () => {
+    players[myId]={id:myId, name:myName, x:base.x, y:base.y};
+    publish({t:'join', id:myId, name:myName});
+    if(!isHost){
+      document.getElementById('lobby').style.display='none';
+      running=true;
+      requestAnimationFrame(loop);
+    }
+  });
+  conn.on('data', handleData);
+}
+
+function startGame(){
+  document.getElementById('lobby').style.display='none';
+  running=true;
+  requestAnimationFrame(loop);
+}
+
+// İNŞAAT VE MANTIK
+function reqBuild(type){
+  if(isHost) processBuild(myId, type);
+  else publish({t:'reqBuild', id:myId, type:type});
+}
+
+function processBuild(playerId, type){
+  let costs = { 'wall': 10, 'tower': 35, 'guard': 60 };
+  let c = costs[type];
+  if(sharedGold >= c){
+    sharedGold -= c;
+    let p = players[playerId];
+    buildings.push({ 
+      type: type, 
+      x: p.x, y: p.y, 
+      ox: p.x, oy: p.y, // Guard orijin noktası
+      hp: type==='wall'?300:(type==='tower'?150:200), 
+      lastShot: 0 
+    });
+  }
+}
+
+function updateUI(){
+  document.getElementById('goldCount').textContent = Math.floor(sharedGold);
+  let hpPct = Math.max(0, Math.floor((base.hp/base.maxHp)*100));
+  document.getElementById('baseInfo').textContent = `🏰 Merkez HP: %${hpPct}`;
+  document.getElementById('diff').textContent = `Zorluk: ${difficulty.toFixed(1)}x`;
+  
+  if(hpPct <= 0){
+    document.getElementById('baseInfo').textContent = "MERKEZ DÜŞTÜ!";
+    document.getElementById('baseInfo').style.color = "#ef4444";
+  }
+}
+
+// OYUN DÖNGÜSÜ
+function loop(){
+  if(!running) return;
+  
+  let p = players[myId];
+  if(p && base.hp > 0){
+    let speed = 6.5; // Karakter biraz daha hızlı
+    if(keys['ArrowLeft']||keys['a']) p.x -= speed;
+    if(keys['ArrowRight']||keys['d']) p.x += speed;
+    if(keys['ArrowUp']||keys['w']) p.y -= speed;
+    if(keys['ArrowDown']||keys['s']) p.y += speed;
+    
+    p.x = Math.max(0, Math.min(MAP_SIZE, p.x));
+    p.y = Math.max(0, Math.min(MAP_SIZE, p.y));
+    
+    if(!isHost) publish({t:'input', id:myId, x:p.x, y:p.y});
+  }
+
+  // SADECE HOST MANTIK İŞLETİR
+  if(isHost && base.hp > 0){
+    gameTicks++;
+    let now = Date.now();
+    
+    // Zorluk Çarpanı (Her saniye çok minik artar, 1 dakikada yaklaşık +0.5 zorluk)
+    difficulty = 1.0 + (gameTicks / 7200); 
+
+    // 1. Sandık Çıkartma
+    if(Math.random() < 0.015 && chests.length < 15){
+      chests.push({x: 100+Math.random()*(MAP_SIZE-200), y: 100+Math.random()*(MAP_SIZE-200)});
+    }
+
+    // 2. Düşman Çıkartma (Zorlukla Orantılı)
+    let spawnRate = 0.01 * difficulty;
+    if(Math.random() < spawnRate){
+      let ex = Math.random()>0.5 ? 0 : MAP_SIZE;
+      let ey = Math.random()*MAP_SIZE;
+      let maxHp = 25 * difficulty;
+      enemies.push({x:ex, y:ey, hp:maxHp, maxHp:maxHp, speed: 2 + (difficulty*0.2)});
+    }
+
+    // 3. Düşman Hareketi & Saldırısı
+    enemies.forEach(e => {
+      let dx = base.x - e.x, dy = base.y - e.y;
+      let dist = Math.hypot(dx, dy);
+      let targetDist = dist;
+
+      // Yakındaki binalara yönelme
+      buildings.forEach(b => {
+        let bd = Math.hypot(b.x - e.x, b.y - e.y);
+        if(bd < 120 && bd < targetDist) { dx = b.x-e.x; dy = b.y-e.y; targetDist = bd; }
+      });
+
+      if(targetDist > 50){ 
+        e.x += (dx/targetDist)*e.speed; 
+        e.y += (dy/targetDist)*e.speed; 
+      } else {
+        // Vuruş
+        if(targetDist === dist) base.hp -= 0.5 * difficulty;
+        else {
+          let hitB = buildings.find(b => Math.hypot(b.x - e.x, b.y - e.y) < 60);
+          if(hitB) hitB.hp -= 0.5 * difficulty;
+        }
+      }
+    });
+
+    // 4. Kule ve Muhafız (Guard) Mekaniği
+    buildings.forEach(b => {
+      // Kule (Otomatik ateş)
+      if(b.type === 'tower' && now - b.lastShot > 800){
+        let target = enemies.find(e => Math.hypot(e.x - b.x, e.y - b.y) < 300);
+        if(target){ target.hp -= 15; b.lastShot = now; b.beam = {x:target.x, y:target.y, t:8}; }
+      }
+      
+      // Muhafız (Devriye & Yakın Dövüş)
+      if(b.type === 'guard'){
+        let target = enemies.find(e => Math.hypot(e.x - b.ox, e.y - b.oy) < 250);
+        if(target){
+          // Düşmana koş
+          let dist = Math.hypot(target.x - b.x, target.y - b.y);
+          if(dist > 20){ b.x += ((target.x-b.x)/dist)*3; b.y += ((target.y-b.y)/dist)*3; }
+          else if(now - b.lastShot > 500) { target.hp -= 20; b.lastShot = now; } // Vur
+        } else {
+          // Geri dön
+          let dist = Math.hypot(b.ox - b.x, b.oy - b.y);
+          if(dist > 5){ b.x += ((b.ox-b.x)/dist)*2; b.y += ((b.oy-b.y)/dist)*2; }
+        }
+      }
+
+      if(b.beam && b.beam.t > 0) b.beam.t--;
+    });
+
+    // 5. Oyuncuların Sandık Toplaması & Düşman Ölümü
+    Object.values(players).forEach(pl => {
+      chests = chests.filter(c => {
+        if(Math.hypot(pl.x - c.x, pl.y - c.y) < 40){ sharedGold += 25; return false; }
+        return true;
+      });
+    });
+
+    // Ölen düşmanlardan altın düşme
+    enemies = enemies.filter(e => {
+      if(e.hp <= 0) { sharedGold += (5 * difficulty); return false; }
+      return true;
+    });
+    
+    buildings = buildings.filter(b => b.hp > 0);
+
+    updateUI();
+    publish({t:'state', p:players, e:enemies, b:buildings, c:chests, base:base, g:sharedGold, d:difficulty});
+  }
+
+  drawAll();
+  requestAnimationFrame(loop);
+}
+
+function drawAll(){
+  let p = players[myId];
+  if(!p) return;
+
+  ctx.save();
+  ctx.translate(gw()/2 - p.x, gh()/2 - p.y); // Kamera Takibi
+
+  // Zemin
+  ctx.fillStyle='#27272a'; ctx.fillRect(0,0,MAP_SIZE,MAP_SIZE);
+  ctx.strokeStyle='rgba(255,255,255,0.05)'; ctx.lineWidth=2;
+  for(let i=0; i<MAP_SIZE; i+=100){
+    ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,MAP_SIZE);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(MAP_SIZE,i);ctx.stroke();
+  }
+  ctx.strokeStyle='#eab308'; ctx.lineWidth=5; ctx.strokeRect(0,0,MAP_SIZE,MAP_SIZE);
+
+  // Ana Üs
+  ctx.fillStyle = base.hp > 0 ? 'rgba(74, 222, 128, 0.15)' : '#333';
+  ctx.beginPath(); ctx.arc(base.x, base.y, 80, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = base.hp > 0 ? '#4ade80' : '#555'; ctx.lineWidth=5; ctx.stroke();
+  ctx.font='60px Arial'; ctx.textAlign='center'; ctx.fillText('🏰', base.x, base.y+20);
+
+  // Hazineler
+  ctx.font='35px Arial';
+  chests.forEach(c => ctx.fillText('🎁', c.x, c.y+15));
+
+  // Binalar
+  buildings.forEach(b => {
+    if(b.type === 'wall'){
+      ctx.fillStyle='rgba(156,163,175,0.8)'; ctx.strokeStyle='#fff'; ctx.lineWidth=2;
+      ctx.fillRect(b.x-25, b.y-25, 50, 50); ctx.strokeRect(b.x-25, b.y-25, 50, 50);
+      ctx.fillStyle='#fff'; ctx.font='20px Arial'; ctx.fillText('🧱', b.x, b.y+7);
+    } 
+    else if(b.type === 'tower'){
+      ctx.fillStyle='rgba(59,130,246,0.3)'; ctx.strokeStyle='#3b82f6'; ctx.lineWidth=3;
+      ctx.beginPath(); ctx.arc(b.x, b.y, 30, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+      ctx.font='30px Arial'; ctx.fillText('🗼', b.x, b.y+10);
+      if(b.beam && b.beam.t > 0){
+        ctx.strokeStyle='#60a5fa'; ctx.lineWidth=4;
+        ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.beam.x, b.beam.y); ctx.stroke();
+      }
+    }
+    else if(b.type === 'guard'){
+      ctx.fillStyle='rgba(234,179,8,0.2)'; ctx.strokeStyle='#eab308'; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(b.x, b.y, 22, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+      ctx.font='26px Arial'; ctx.fillText('🛡️', b.x, b.y+10);
+      // Devriye alanı gösterimi
+      ctx.strokeStyle='rgba(234,179,8,0.1)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.arc(b.ox, b.oy, 250, 0, Math.PI*2); ctx.stroke();
+    }
+    
+    // Can Barı (HP)
+    let max = b.type==='wall'?300:(b.type==='tower'?150:200);
+    ctx.fillStyle='red'; ctx.fillRect(b.x-20, b.y-40, 40, 5);
+    ctx.fillStyle='#4ade80'; ctx.fillRect(b.x-20, b.y-40, 40*(b.hp/max), 5);
+  });
+
+  // Zombiler
+  enemies.forEach(e => {
+    ctx.font='35px Arial'; ctx.fillText('🧟', e.x, e.y+12);
+    // Zombi HP Barı
+    ctx.fillStyle='black'; ctx.fillRect(e.x-15, e.y-25, 30, 4);
+    ctx.fillStyle='#ef4444'; ctx.fillRect(e.x-15, e.y-25, 30*(e.hp/e.maxHp), 4);
+  });
+
+  // Oyuncular
+  Object.values(players).forEach(pl => {
+    ctx.fillStyle = pl.id===myId ? '#3b82f6' : '#eab308';
+    ctx.beginPath(); ctx.arc(pl.x, pl.y, 20, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth=3; ctx.stroke();
+    ctx.fillStyle='#fff'; ctx.font='22px Teko'; ctx.textAlign='center';
+    ctx.fillText(pl.name, pl.x, pl.y-30);
+  });
+
+  ctx.restore();
+}
+</script>
+</body>
+</html>
